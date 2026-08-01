@@ -4,7 +4,15 @@
 
 Este tutorial te guía para construir el frontend de WEB II usando Angular y la plantilla Sakai.
 
-La aplicación consumirá la API NestJS creada en el tutorial anterior y tendrá:
+La idea principal es implementar una interfaz real que use el backend NestJS creado en el tutorial anterior. Es decir, no haremos pantallas sueltas ni datos quemados: cada acción importante del frontend debe comunicarse con la API NestJS.
+
+Este tutorial conecta directamente con:
+
+```text
+Tutorial-Paso-a-Paso-NestJS-API.md
+```
+
+La aplicación Angular consumirá esa API NestJS y tendrá:
 
 - Proyecto Angular basado en Sakai.
 - Conexión con la API NestJS.
@@ -21,15 +29,80 @@ La aplicación consumirá la API NestJS creada en el tutorial anterior y tendrá
 Se da por entendido que ya tienes:
 
 - Node.js instalado.
+- Git instalado.
 - Backend NestJS funcionando.
 - PostgreSQL funcionando.
-- API disponible en `http://localhost:3000/api/v1`.
+- API NestJS disponible en `http://localhost:3000/api/v1`.
 - Usuario administrador creado por seed:
 
 ```text
 email: admin@example.com
 password: Admin123456!
 ```
+
+## Qué vamos a integrar
+
+El backend NestJS ya expone endpoints para autenticación y usuarios. En este tutorial construiremos el frontend que los consume.
+
+| Necesidad en el frontend | Endpoint de NestJS que usaremos |
+| --- | --- |
+| Iniciar sesión | `POST /api/v1/auth/login` |
+| Registrar usuario | `POST /api/v1/auth/register` |
+| Consultar usuario autenticado | `GET /api/v1/auth/me` |
+| Cerrar sesión | `POST /api/v1/auth/logout` |
+| Listar usuarios | `GET /api/v1/users` |
+| Crear usuario | `POST /api/v1/users` |
+| Actualizar usuario | `PATCH /api/v1/users/:id` |
+| Desactivar usuario | `DELETE /api/v1/users/:id` |
+
+La meta es que al final puedas abrir Sakai en el navegador, iniciar sesión contra NestJS y administrar usuarios reales guardados en PostgreSQL.
+
+## Resultado final esperado
+
+Al terminar el tutorial, Sakai no quedará como una plantilla de demostración, sino como un frontend conectado al backend de NestJS.
+
+El flujo final será:
+
+```text
+Login Angular -> AuthService -> API NestJS -> JWT -> Dashboard Sakai
+Usuarios Angular -> UsersService -> API NestJS -> Prisma -> PostgreSQL
+```
+
+En términos prácticos, podrás:
+
+- Entrar a `/auth/login`.
+- Iniciar sesión con el usuario creado por seed.
+- Guardar los tokens recibidos desde NestJS.
+- Entrar a rutas protegidas del frontend.
+- Enviar el JWT automáticamente en cada petición privada.
+- Listar usuarios reales desde PostgreSQL.
+- Crear usuarios desde una pantalla Sakai.
+- Editar usuarios desde una pantalla Sakai.
+- Desactivar usuarios desde una pantalla Sakai.
+- Ver mensajes de error reales enviados por NestJS.
+
+## Contrato frontend-backend
+
+Antes de escribir código Angular, debemos entender el contrato entre ambos proyectos.
+
+| Backend NestJS | Frontend Angular |
+| --- | --- |
+| DTO de NestJS | Formulario reactivo de Angular |
+| Endpoint NestJS | Método en un service Angular |
+| Respuesta JSON | Modelo TypeScript |
+| Error HTTP | Toast o mensaje visual |
+| JWT generado por NestJS | Token guardado y enviado por Angular |
+| Guard JWT del backend | Guard de rutas del frontend |
+| `ValidationPipe` | `Validators` en formularios |
+
+Ejemplo con login:
+
+| Paso | Backend NestJS | Frontend Angular |
+| --- | --- | --- |
+| 1 | Espera `email` y `password` en `LoginDto` | Captura `email` y `password` en un formulario |
+| 2 | Expone `POST /api/v1/auth/login` | Llama `AuthService.login()` |
+| 3 | Devuelve `accessToken` y `refreshToken` | Guarda tokens en `TokenStorageService` |
+| 4 | Protege rutas privadas con JWT | Envía `Authorization: Bearer TOKEN` con el interceptor |
 
 ## Antes de empezar: qué papel cumple Angular
 
@@ -132,11 +205,90 @@ En proyectos productivos se debe analizar con más cuidado:
 
 Para WEB II está bien empezar con `localStorage`, siempre aclarando que es una decisión didáctica.
 
+## Paso 0: comprobar que el backend responde
+
+Antes de tocar Angular, verifica que el backend NestJS esté funcionando.
+
+En el proyecto NestJS ejecuta:
+
+```bash
+npm run start:dev
+```
+
+Luego abre Postman y prueba:
+
+```http
+POST http://localhost:3000/api/v1/auth/login
+```
+
+Body:
+
+```json
+{
+  "email": "admin@example.com",
+  "password": "Admin123456!"
+}
+```
+
+Resultado esperado:
+
+```json
+{
+  "accessToken": "TOKEN_LARGO",
+  "refreshToken": "TOKEN_LARGO",
+  "tokenType": "Bearer"
+}
+```
+
+Después copia el `accessToken` y prueba:
+
+```http
+GET http://localhost:3000/api/v1/users
+```
+
+Header:
+
+```text
+Authorization: Bearer TOKEN_LARGO
+```
+
+Resultado esperado:
+
+```json
+[
+  {
+    "id": "uuid-del-usuario",
+    "email": "admin@example.com",
+    "name": "Administrador",
+    "role": "ADMIN",
+    "isActive": true,
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z"
+  }
+]
+```
+
+Si esto no funciona en Postman, Angular tampoco podrá consumir la API. Primero corrige el backend y luego continúa con este tutorial.
+
 ## Paso 1: obtener Sakai
 
 Sakai es una plantilla Angular basada en PrimeNG. Ya trae layout, menú, estilos y páginas de ejemplo.
 
 No vamos a crear Angular desde cero con `ng new`, porque Sakai ya es un proyecto Angular CLI listo para ejecutar.
+
+Para descargar Sakai con `git clone`, necesitas tener Git instalado.
+
+Puedes verificarlo con:
+
+```bash
+git --version
+```
+
+Si el comando muestra una versión, Git está instalado.
+
+Si no lo tienes instalado, descárgalo desde:
+
+[https://git-scm.com/downloads](https://git-scm.com/downloads)
 
 Si quieres tener Angular CLI disponible globalmente:
 
@@ -212,22 +364,64 @@ src/app/
 
 En este tutorial vamos a conservar la base visual de Sakai y agregar nuestra lógica.
 
+### Qué conviene reciclar de Sakai
+
+Sakai trae varias pantallas y componentes de ejemplo. No tenemos que empezar desde una pantalla en blanco.
+
+La regla práctica será:
+
+```text
+Reciclar estructura visual y componentes.
+Reemplazar datos de ejemplo y lógica demo por lógica real de nuestra API.
+```
+
+| Elemento de Sakai | Qué haremos | Por qué |
+| --- | --- | --- |
+| Layout principal | Lo conservamos | Ya trae estructura, menú, topbar y estilos |
+| Menú lateral | Lo ajustamos | Quitamos o reducimos opciones demo y agregamos opciones del proyecto |
+| Login existente | Lo reciclamos visualmente | Ya tiene una base de pantalla de autenticación |
+| Dashboard | Lo conservamos al inicio | Sirve como pantalla inicial después del login |
+| Vista CRUD/demo | Reciclamos el patrón visual | Nos sirve como referencia para tabla, modal, botones y formularios |
+| Datos demo | Los quitamos | Nuestro sistema debe consumir datos reales desde NestJS |
+| Services demo | Los reemplazamos | Usaremos `AuthService` y `UsersService` conectados a nuestra API |
+| Rutas demo que no sirven | Las podemos eliminar más adelante | Para clase primero es mejor avanzar funcionalmente y luego limpiar |
+
+Ejemplo: si Sakai ya trae una vista de login, no tiene sentido diseñar una desde cero. Podemos tomar su estructura visual, pero conectarla a `POST /api/v1/auth/login`.
+
+Ejemplo con CRUD: si Sakai trae una vista tipo productos, clientes o tabla editable, podemos copiar el patrón visual, pero el módulo real será `users`, consumiendo `GET /api/v1/users`, `POST /api/v1/users`, `PATCH /api/v1/users/:id` y `DELETE /api/v1/users/:id`.
+
 ## Paso 3: habilitar CORS en el backend NestJS
 
 Antes de conectar Angular con NestJS, el backend debe permitir peticiones desde `http://localhost:4200`.
 
-En el proyecto NestJS, abre `src/main.ts` y agrega `enableCors`.
+En el proyecto NestJS, abre `src/main.ts`.
 
-El bloque debe quedar así:
+Importante: **no reemplaces todo el archivo `main.ts`**. En este paso solo vamos a agregar CORS.
+
+Dentro de la función `bootstrap()`, después de crear `app` y leer `config`, agrega únicamente este bloque:
+
+```ts
+// Para la clase permitimos peticiones desde cualquier origen.
+app.enableCors({
+  origin: '*',
+});
+```
+
+Esto permite consumir la API desde Angular, Postman, otro puerto local o incluso otra máquina en la red, siempre que pueda llegar al backend.
+
+Importante: `origin: '*'` está bien para clase y desarrollo local. En producción normalmente se restringen los dominios permitidos, por ejemplo `https://mi-frontend.com`.
+
+Para ubicarlo mejor, tu `main.ts` debería quedar parecido a esto:
 
 ```ts
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const config = app.get(ConfigService);
 
-  // Permite que Angular, que corre en localhost:4200, consuma la API NestJS.
+  // Este es el único bloque nuevo de este paso.
+  // Para la clase permitimos peticiones desde cualquier origen.
   app.enableCors({
-    origin: 'http://localhost:4200',
+    origin: '*',
   });
 
   app.setGlobalPrefix('api/v1');
@@ -307,6 +501,25 @@ touch src/app/core/interceptors/auth.interceptor.ts
 touch src/app/core/guards/auth.guard.ts
 ```
 
+La estructura que acabamos de crear representa las capas técnicas del frontend:
+
+| Archivo o carpeta | Responsabilidad en Angular | Relación con NestJS |
+| --- | --- | --- |
+| `config/api.config.ts` | Guarda la URL base de la API | Apunta a `http://localhost:3000/api/v1` |
+| `models/*.ts` | Describe la forma de requests y responses | Refleja DTOs y respuestas del backend |
+| `services/auth.service.ts` | Consume endpoints de autenticación | Usa `/auth/login`, `/auth/register`, `/auth/me`, `/auth/logout` |
+| `services/users.service.ts` | Consume endpoints de usuarios | Usa `/users` |
+| `services/token-storage.service.ts` | Guarda tokens en el navegador | Almacena JWT emitidos por NestJS |
+| `services/api-error.service.ts` | Traduce errores HTTP a mensajes | Lee errores enviados por NestJS |
+| `interceptors/auth.interceptor.ts` | Agrega `Authorization` a peticiones | Permite pasar el `JwtAuthGuard` del backend |
+| `guards/auth.guard.ts` | Protege rutas del frontend | Complementa, pero no reemplaza, la seguridad del backend |
+
+Una forma simple de verlo:
+
+```text
+Component -> Angular Service -> Interceptor -> API NestJS
+```
+
 ## Paso 5: configurar URL de la API
 
 ### `src/app/core/config/api.config.ts`
@@ -319,20 +532,42 @@ export const API_URL = 'http://localhost:3000/api/v1';
 
 Por ahora usaremos un archivo simple. Más adelante podrías mover esto a `environment.ts` si manejas varios entornos.
 
+Esta constante será usada por todos los services:
+
+| Service | Usa `API_URL` para llamar |
+| --- | --- |
+| `AuthService` | Endpoints `/auth/*` |
+| `UsersService` | Endpoints `/users` |
+| `authInterceptor` | Saber si la petición va hacia nuestra API antes de agregar JWT |
+
+Si `API_URL` queda mal, Angular puede estar perfecto visualmente, pero no logrará hablar con NestJS.
+
 ## Paso 6: crear modelos TypeScript
 
 Los modelos ayudan a que Angular sepa qué forma tienen los datos que vienen del backend.
 
+Estos modelos deben coincidir con lo que ya construimos en NestJS:
+
+| Modelo Angular | Se relaciona con | Para qué sirve |
+| --- | --- | --- |
+| `LoginRequest` | `LoginDto` de NestJS | Body de `POST /api/v1/auth/login` |
+| `RegisterRequest` | `RegisterDto` de NestJS | Body de `POST /api/v1/auth/register` |
+| `AuthResponse` | Respuesta de `AuthService.login()` en NestJS | Guardar tokens |
+| `AuthenticatedUser` | `AuthenticatedUser` del backend | Mostrar o validar usuario actual |
+| `User` | `publicUserSelect` del repository NestJS | Mostrar usuarios sin `passwordHash` |
+| `CreateUserRequest` | `CreateUserDto` de NestJS | Body de `POST /api/v1/users` |
+| `UpdateUserRequest` | `UpdateUserDto` de NestJS | Body de `PATCH /api/v1/users/:id` |
+
 ### `src/app/core/models/auth.models.ts`
 
 ```ts
-// Datos que enviamos al endpoint POST /auth/login.
+// Datos que enviamos al endpoint POST /api/v1/auth/login.
 export type LoginRequest = {
   email: string;
   password: string;
 };
 
-// Datos que enviamos al endpoint POST /auth/register.
+// Datos que enviamos al endpoint POST /api/v1/auth/register.
 export type RegisterRequest = {
   email: string;
   name: string;
@@ -346,7 +581,7 @@ export type AuthResponse = {
   tokenType: 'Bearer';
 };
 
-// Usuario que devuelve GET /auth/me.
+// Usuario que devuelve GET /api/v1/auth/me.
 export type AuthenticatedUser = {
   id: string;
   email: string;
@@ -396,7 +631,14 @@ export type UpdateUserRequest = {
 };
 ```
 
-Punto clave: estos tipos no validan por sí solos en runtime. Sirven para TypeScript. La validación real del backend sigue estando en los DTOs de NestJS.
+Punto clave: estos tipos no validan por sí solos en runtime. Sirven para que TypeScript ayude mientras programamos. La validación real del backend sigue estando en los DTOs de NestJS.
+
+Por eso tendremos dos niveles:
+
+| Nivel | Dónde ocurre | Ejemplo |
+| --- | --- | --- |
+| Validación visual | Angular | `Validators.email` evita enviar un correo mal escrito |
+| Validación final | NestJS | `@IsEmail()` rechaza el request aunque venga desde otro cliente |
 
 ## Paso 7: crear servicio para guardar tokens
 
@@ -504,7 +746,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { finalize, tap } from 'rxjs';
 import { API_URL } from '../config/api.config';
-import {
+import type {
   AuthResponse,
   AuthenticatedUser,
   LoginRequest,
@@ -560,6 +802,22 @@ export class AuthService {
 }
 ```
 
+Relación entre métodos de Angular y endpoints de NestJS:
+
+| Método Angular | Endpoint NestJS | Qué hace |
+| --- | --- | --- |
+| `login(dto)` | `POST /api/v1/auth/login` | Envía credenciales y guarda tokens |
+| `register(dto)` | `POST /api/v1/auth/register` | Crea usuario y guarda tokens |
+| `me()` | `GET /api/v1/auth/me` | Consulta usuario actual usando JWT |
+| `logout()` | `POST /api/v1/auth/logout` | Revoca tokens activos en backend y limpia sesión local |
+| `logoutLocal()` | No llama backend | Limpia tokens del navegador |
+
+Flujo interno de `login()`:
+
+```text
+Formulario Login -> AuthService.login() -> POST /api/v1/auth/login -> TokenStorageService -> Dashboard
+```
+
 Qué podrías modificar aquí:
 
 - Agregar refresh automático cuando el backend devuelva `401`.
@@ -574,7 +832,7 @@ Qué podrías modificar aquí:
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { API_URL } from '../config/api.config';
-import { CreateUserRequest, UpdateUserRequest, User } from '../models/user.models';
+import type { CreateUserRequest, UpdateUserRequest, User } from '../models/user.models';
 
 @Injectable({
   providedIn: 'root',
@@ -582,27 +840,27 @@ import { CreateUserRequest, UpdateUserRequest, User } from '../models/user.model
 export class UsersService {
   private readonly http = inject(HttpClient);
 
-  // GET /users
+  // GET /api/v1/users
   findMany() {
     return this.http.get<User[]>(`${API_URL}/users`);
   }
 
-  // GET /users/:id
+  // GET /api/v1/users/:id
   findOne(id: string) {
     return this.http.get<User>(`${API_URL}/users/${id}`);
   }
 
-  // POST /users
+  // POST /api/v1/users
   create(dto: CreateUserRequest) {
     return this.http.post<User>(`${API_URL}/users`, dto);
   }
 
-  // PATCH /users/:id
+  // PATCH /api/v1/users/:id
   update(id: string, dto: UpdateUserRequest) {
     return this.http.patch<User>(`${API_URL}/users/${id}`, dto);
   }
 
-  // DELETE /users/:id
+  // DELETE /api/v1/users/:id
   // En el backend este endpoint desactiva, no borra físicamente.
   deactivate(id: string) {
     return this.http.delete<User>(`${API_URL}/users/${id}`);
@@ -612,6 +870,22 @@ export class UsersService {
 
 Este service no sabe nada de botones ni tablas. Solo sabe hablar con la API.
 
+Relación entre métodos de Angular y endpoints de NestJS:
+
+| Método Angular | Endpoint NestJS | Qué hace |
+| --- | --- | --- |
+| `findMany()` | `GET /api/v1/users` | Lista usuarios |
+| `findOne(id)` | `GET /api/v1/users/:id` | Busca un usuario por id |
+| `create(dto)` | `POST /api/v1/users` | Crea un usuario |
+| `update(id, dto)` | `PATCH /api/v1/users/:id` | Actualiza datos de un usuario |
+| `deactivate(id)` | `DELETE /api/v1/users/:id` | Desactiva el usuario |
+
+Flujo interno de la pantalla de usuarios:
+
+```text
+UsersPage -> UsersService -> Interceptor JWT -> API NestJS -> PostgreSQL
+```
+
 ## Paso 11: crear interceptor para enviar token
 
 El interceptor se ejecuta antes de cada petición HTTP. Lo usaremos para agregar:
@@ -619,6 +893,8 @@ El interceptor se ejecuta antes de cada petición HTTP. Lo usaremos para agregar
 ```text
 Authorization: Bearer ACCESS_TOKEN
 ```
+
+Esto es necesario porque en el backend NestJS protegimos rutas con `JwtAuthGuard`. Si Angular no envía el token, endpoints como `GET /api/v1/users` responderán `401 Unauthorized`.
 
 ### `src/app/core/interceptors/auth.interceptor.ts`
 
@@ -649,6 +925,16 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
   return next(authenticatedRequest);
 };
 ```
+
+Qué pasa cuando Angular consulta `/users`:
+
+| Momento | Qué ocurre |
+| --- | --- |
+| `UsersService.findMany()` | Crea petición `GET http://localhost:3000/api/v1/users` |
+| `authInterceptor` | Lee `accessToken` desde `TokenStorageService` |
+| `request.clone()` | Agrega header `Authorization` |
+| NestJS | Valida el JWT con `JwtStrategy` |
+| Respuesta | Si el token sirve, NestJS devuelve usuarios; si no, responde `401` |
 
 Qué podrías modificar aquí:
 
@@ -716,9 +1002,20 @@ export const appConfig: ApplicationConfig = {
 
 Importante: si tu archivo original tiene más providers, consérvalos. En este paso no buscamos simplificar Sakai ni borrar su configuración visual. Solo asegúrate de agregar `withInterceptors([authInterceptor])` dentro de `provideHttpClient(...)`.
 
+Qué estamos habilitando aquí:
+
+| Configuración | Por qué importa para consumir NestJS |
+| --- | --- |
+| `provideHttpClient(...)` | Permite usar `HttpClient` en `AuthService` y `UsersService` |
+| `withInterceptors([authInterceptor])` | Hace que el JWT se agregue a peticiones privadas |
+| `provideAnimationsAsync()` | Permite que componentes de Sakai/PrimeNG como dialog y toast funcionen bien |
+| `provideRouter(...)` | Permite navegar entre login, dashboard y usuarios |
+
 ## Paso 13: crear guard de autenticación
 
 El guard evita que el usuario entre a rutas privadas si no tiene token.
+
+Este guard mejora la experiencia del usuario en Angular. Sin embargo, no reemplaza al guard del backend. Aunque alguien modifique el frontend y salte este guard, NestJS seguirá protegiendo sus endpoints.
 
 ### `src/app/core/guards/auth.guard.ts`
 
@@ -741,6 +1038,13 @@ export const authGuard: CanActivateFn = () => {
 ```
 
 Este guard revisa presencia del token. La validación fuerte sigue en el backend, porque el frontend nunca debe ser la única capa de seguridad.
+
+Comparación rápida:
+
+| Guard | Dónde vive | Qué protege |
+| --- | --- | --- |
+| `authGuard` | Angular | Evita navegar a pantallas privadas sin token |
+| `JwtAuthGuard` | NestJS | Evita consumir endpoints privados sin JWT válido |
 
 ## Paso 14: proteger rutas principales
 
@@ -806,6 +1110,17 @@ export const appRoutes: Routes = [
 
 Importante: no protejas `/auth/login` ni `/auth/register`. Esas rutas deben seguir públicas.
 
+Relación entre rutas frontend y backend:
+
+| Ruta Angular | Pantalla | Consume backend |
+| --- | --- | --- |
+| `/auth/login` | Login | `POST /api/v1/auth/login` |
+| `/auth/register` | Registro | `POST /api/v1/auth/register` |
+| `/` | Dashboard | Puede usar `GET /api/v1/auth/me` si quieres mostrar usuario |
+| `/users` | Administración de usuarios | `GET`, `POST`, `PATCH`, `DELETE /api/v1/users` |
+
+La ruta Angular no es igual al endpoint NestJS. La ruta Angular muestra una pantalla; esa pantalla usa services para llamar endpoints del backend.
+
 ## Paso 15: adaptar rutas de autenticación
 
 Sakai normalmente ya trae una ruta de login. Vamos a agregar también registro.
@@ -842,7 +1157,11 @@ Abre el archivo de login de Sakai. Normalmente está en:
 src/app/pages/auth/login.ts
 ```
 
-En este punto vamos a reemplazar el contenido de la pantalla de demo por un login conectado a nuestra API.
+En este punto vamos a reciclar la pantalla de login de Sakai.
+
+Puedes conservar la estructura visual, clases y componentes que ya trae la plantilla. Lo importante es reemplazar la lógica demo por un formulario real conectado a nuestra API.
+
+El siguiente ejemplo muestra una versión completa del login ya conectado a NestJS. Puedes usarlo completo o adaptar tu vista existente de Sakai con la misma lógica.
 
 ### `src/app/pages/auth/login.ts`
 
@@ -962,6 +1281,64 @@ Puntos clave:
 | `AuthService.login()` | Envía credenciales a NestJS |
 | `MessageService` | Muestra errores como toast |
 | `router.navigateByUrl('/')` | Lleva al dashboard después del login |
+
+Qué conecta esta pantalla con el backend:
+
+| En Angular | En NestJS |
+| --- | --- |
+| `form.controls.email` | `LoginDto.email` |
+| `form.controls.password` | `LoginDto.password` |
+| `AuthService.login()` | `POST /api/v1/auth/login` |
+| `TokenStorageService.setTokens()` | Respuesta con `accessToken` y `refreshToken` |
+| Toast de error | Errores como `401 Unauthorized` o `400 Bad Request` |
+
+### Pausa técnica: probar `GET /api/v1/auth/me` desde Angular
+
+Después del login, una buena prueba es llamar al endpoint que devuelve el usuario autenticado.
+
+Ese endpoint confirma tres cosas:
+
+- Angular guardó el token.
+- El interceptor está enviando `Authorization: Bearer TOKEN`.
+- NestJS está validando el JWT correctamente.
+
+Puedes probarlo desde cualquier componente protegido, por ejemplo el dashboard.
+
+Ejemplo de lógica:
+
+```ts
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { AuthService } from '../../core/services/auth.service';
+import type { AuthenticatedUser } from '../../core/models/auth.models';
+
+@Component({
+  selector: 'app-dashboard',
+  standalone: true,
+  template: `
+    @if (user()) {
+      <div class="card">
+        <h2 class="m-0">Bienvenido</h2>
+        <p class="mb-0">{{ user()?.email }} - {{ user()?.role }}</p>
+      </div>
+    }
+  `,
+})
+export class Dashboard implements OnInit {
+  private readonly authService = inject(AuthService);
+
+  user = signal<AuthenticatedUser | null>(null);
+
+  ngOnInit() {
+    this.authService.me().subscribe({
+      next: (user) => {
+        this.user.set(user);
+      },
+    });
+  }
+}
+```
+
+No es obligatorio reemplazar todo el dashboard de Sakai. Puedes agregar esta idea dentro de la vista existente.
 
 ## Paso 17: crear pantalla de registro
 
@@ -1096,7 +1473,32 @@ export class Register {
 
 Nota: este registro no permite elegir rol. El backend crea el usuario como `USER` por defecto.
 
+Qué conecta esta pantalla con el backend:
+
+| En Angular | En NestJS |
+| --- | --- |
+| `form.controls.name` | `RegisterDto.name` |
+| `form.controls.email` | `RegisterDto.email` |
+| `form.controls.password` | `RegisterDto.password` |
+| `AuthService.register()` | `POST /api/v1/auth/register` |
+| No enviamos `role` | Prisma asigna `USER` por defecto |
+| Toast de error | Errores de DTO o correo duplicado |
+
 ## Paso 18: crear página de usuarios
+
+Sakai suele traer vistas demo con tablas, botones, diálogos y formularios. Puedes usarlas como referencia visual para este módulo.
+
+Lo que no conviene es depender directamente de los datos o services demo, porque normalmente están pensados para productos, clientes u otros ejemplos internos de la plantilla.
+
+Para usuarios haremos esto:
+
+| De Sakai reutilizamos | De nuestro proyecto agregamos |
+| --- | --- |
+| `p-table` para listar datos | `UsersService.findMany()` |
+| `p-dialog` para formulario modal | `UsersService.create()` y `UsersService.update()` |
+| `p-toolbar` para acciones superiores | Ruta `/users` |
+| `p-tag` para estados visuales | Datos reales desde NestJS |
+| `p-toast` para mensajes | Errores reales del backend |
 
 Crea la carpeta y el archivo:
 
@@ -1130,7 +1532,7 @@ import { ToastModule } from 'primeng/toast';
 import { ToolbarModule } from 'primeng/toolbar';
 import { ApiErrorService } from '../../core/services/api-error.service';
 import { UsersService } from '../../core/services/users.service';
-import { User, UserRole } from '../../core/models/user.models';
+import type { User, UserRole } from '../../core/models/user.models';
 
 @Component({
   selector: 'app-users-page',
@@ -1430,6 +1832,26 @@ Puntos clave:
 | `MessageService` | Muestra toasts de éxito o error |
 | `editingUserId` | Permite saber si estamos creando o editando |
 
+Qué conecta esta pantalla con el backend:
+
+| Acción visual | Método Angular | Endpoint NestJS |
+| --- | --- | --- |
+| Cargar tabla | `loadUsers()` -> `UsersService.findMany()` | `GET /api/v1/users` |
+| Nuevo usuario | `save()` -> `UsersService.create()` | `POST /api/v1/users` |
+| Editar usuario | `save()` -> `UsersService.update()` | `PATCH /api/v1/users/:id` |
+| Desactivar usuario | `deactivate()` -> `UsersService.deactivate()` | `DELETE /api/v1/users/:id` |
+| Mostrar error | `showError()` -> `ApiErrorService.getMessage()` | Errores HTTP de NestJS |
+
+Por qué usamos una página y un service separados:
+
+| Pieza | Responsabilidad |
+| --- | --- |
+| `UsersPage` | Maneja tabla, formulario, modal y eventos visuales |
+| `UsersService` | Hace peticiones HTTP al backend |
+| `ApiErrorService` | Convierte errores HTTP en mensajes |
+| `authInterceptor` | Envía JWT automáticamente |
+| NestJS | Valida, autoriza y guarda datos |
+
 Si `SelectModule` no existe en tu versión de PrimeNG, revisa si tu plantilla usa `DropdownModule` desde `primeng/dropdown`. Sakai actual usa componentes modernos de PrimeNG, pero algunos proyectos antiguos pueden variar.
 
 ## Paso 19: agregar usuarios al menú de Sakai
@@ -1594,11 +2016,26 @@ Al terminar este tutorial deberías tener:
 - Formulario de creación y edición.
 - Toasts de éxito y error.
 
+Checklist de integración por capas:
+
+| Capa | Qué debe estar funcionando |
+| --- | --- |
+| Backend NestJS | Endpoints de auth y users responden en Postman |
+| CORS | Angular puede llamar la API desde el navegador usando CORS abierto para clase |
+| Config Angular | `API_URL` apunta a `http://localhost:3000/api/v1` |
+| Models | Tipos TypeScript coinciden con DTOs/respuestas de NestJS |
+| AuthService | Login, registro, usuario actual y logout llaman la API |
+| TokenStorageService | Tokens quedan guardados después del login |
+| Interceptor | Peticiones privadas llevan `Authorization: Bearer TOKEN` |
+| Guard Angular | Rutas privadas redirigen al login si no hay token |
+| UsersService | CRUD de usuarios consume endpoints reales |
+| UsersPage | Tabla, formulario y botones muestran datos reales de PostgreSQL |
+
 ## Problemas frecuentes
 
 | Problema | Causa probable | Solución |
 | --- | --- | --- |
-| Error de CORS | NestJS no permite `localhost:4200` | Agrega `app.enableCors({ origin: 'http://localhost:4200' })` |
+| Error de CORS | NestJS no tiene CORS habilitado | Agrega `app.enableCors({ origin: '*' })` |
 | `401 Unauthorized` en `/users` | No se está enviando token | Revisa interceptor y `localStorage` |
 | Login funciona en Postman pero no en Angular | URL incorrecta o CORS | Revisa `API_URL` y consola del navegador |
 | No aparece el menú de usuarios | No se modificó `app.menu.ts` | Agrega `routerLink: ['/users']` |
