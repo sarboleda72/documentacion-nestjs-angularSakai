@@ -2,6 +2,7 @@
 
 Tutorial práctico:
 
+- `Instalacion-PostgreSQL-Minimal.md`: guía corta para instalar solo el motor de PostgreSQL y conectarlo desde DBeaver.
 - `Tutorial-Paso-a-Paso-NestJS-API.md`: guía operativa para iniciar un proyecto con autenticación, migraciones y CRUD de usuarios.
 - `Tutorial-Paso-a-Paso-Angular-Sakai.md`: guía operativa para crear el frontend Angular con Sakai y consumir la API NestJS.
 
