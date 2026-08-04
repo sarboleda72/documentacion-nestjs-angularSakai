@@ -775,16 +775,37 @@ export class AppModule {}
 
 Ahora edita `src/main.ts`.
 
+Antes de cambiarlo, aclaremos una palabra importante: `bootstrap`.
+
+En NestJS, `bootstrap()` es la función de arranque de la aplicación. Es el primer lugar donde se crea la app, se configuran reglas globales y se le dice al servidor en qué puerto debe escuchar.
+
+Puedes pensar en `bootstrap()` como:
+
+```text
+preparar aplicación
+crear NestJS
+activar configuraciones globales
+levantar servidor
+```
+
+No es una palabra obligatoria de JavaScript. Se llama `bootstrap` por convención; podrías ponerle otro nombre, pero en NestJS casi siempre se deja así porque significa "iniciar" o "poner en marcha" la aplicación.
+
 Cuando NestJS crea el proyecto, `src/main.ts` normalmente viene así:
 
 ```ts
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 
+// bootstrap es la función que arranca la aplicación.
 async function bootstrap() {
+  // Crea la aplicación NestJS usando AppModule como módulo principal.
   const app = await NestFactory.create(AppModule);
+
+  // Levanta el servidor en el puerto definido por la variable PORT o en 3000.
   await app.listen(process.env.PORT ?? 3000);
 }
+
+// Ejecuta la función de arranque.
 bootstrap();
 ```
 
@@ -804,8 +825,13 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 
+// Función principal de arranque de NestJS.
+// Aquí configuramos todo lo que debe aplicar a la API completa.
 async function bootstrap() {
+  // Crea la aplicación tomando AppModule como punto de entrada.
   const app = await NestFactory.create(AppModule);
+
+  // Obtiene ConfigService para leer variables ya validadas desde .env.
   const config = app.get(ConfigService);
 
   // Todas las rutas comenzarán con /api/v1. Puedes cambiarlo a /api o /v1 si prefieres.
@@ -2264,6 +2290,16 @@ Este decorador sirve para marcar rutas públicas.
 
 Como más adelante haremos que `JwtAuthGuard` sea global, todas las rutas quedarán protegidas por defecto. Entonces necesitamos una forma de decir: "esta ruta sí puede entrar sin token".
 
+`SetMetadata` es una función de NestJS que permite guardar una marca interna en una clase o método. Esa marca no se ve en la URL ni en el JSON; queda guardada como metadata para que otra pieza de NestJS pueda leerla después.
+
+En este caso guardamos:
+
+```text
+isPublic = true
+```
+
+Luego `JwtAuthGuard` leerá esa marca con `Reflector`. Si la encuentra, deja pasar la ruta sin token.
+
 Ejemplos de rutas públicas:
 
 - `POST /auth/register`.
@@ -2271,13 +2307,17 @@ Ejemplos de rutas públicas:
 - `POST /auth/refresh`.
 
 ```ts
+// SetMetadata permite guardar información interna en controllers o métodos.
+// Esa información después puede ser leída por guards, interceptors u otras piezas de NestJS.
 import { SetMetadata } from '@nestjs/common';
 
-// Llave interna que usará JwtAuthGuard para saber si una ruta es pública.
+// Llave interna que usará JwtAuthGuard para buscar la metadata.
+// La dejamos en constante para no escribir el string 'isPublic' en varios archivos.
 export const IS_PUBLIC_KEY = 'isPublic';
 
 // Decorador para marcar endpoints que no requieren access token.
 // Ejemplo: @Public() en login, register y refresh.
+// Internamente esto significa: guarda isPublic = true en este método o controller.
 export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
 ```
 
@@ -2292,14 +2332,25 @@ Cuando `JwtStrategy` valida un token, Passport guarda el usuario en `request.use
 Sin este decorador tendríamos que acceder manualmente al request cada vez.
 
 ```ts
+// createParamDecorator permite crear un decorador para parámetros de métodos.
+// Ejemplo de uso: me(@CurrentUser() user: AuthenticatedUser)
+// ExecutionContext permite acceder al contexto de ejecución de NestJS.
+// En una API HTTP, desde ese contexto podemos llegar al request.
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 import type { AuthenticatedUser } from '../types/authenticated-user.type';
 
 // Decorador para leer request.user sin repetir código en cada controller.
 // request.user lo llena Passport después de validar el JWT.
 export const CurrentUser = createParamDecorator(
+  // _data queda disponible si algún día usamos @CurrentUser('email').
+  // En este tutorial no lo usamos, por eso lo dejamos como unknown.
   (_data: unknown, context: ExecutionContext): AuthenticatedUser => {
+    // Cambiamos del contexto general de NestJS al contexto HTTP.
+    // Desde ahí obtenemos el request real de Express.
     const request = context.switchToHttp().getRequest();
+
+    // Passport guarda aquí el usuario autenticado.
+    // Ese usuario viene desde JwtStrategy.validate().
     return request.user;
   },
 );
@@ -2376,8 +2427,13 @@ Su trabajo es recibir `email` y `password`, llamar a `AuthService.validateUser()
 Si son válidas, Passport coloca el usuario en `request.user`. Si no son válidas, responde `401 Unauthorized`.
 
 ```ts
+// Injectable permite que NestJS pueda crear esta clase e inyectarle dependencias.
 import { Injectable, UnauthorizedException } from '@nestjs/common';
+
+// PassportStrategy conecta una strategy de Passport con el sistema de NestJS.
 import { PassportStrategy } from '@nestjs/passport';
+
+// Strategy viene de passport-local y sabe leer credenciales tipo usuario/password.
 import { Strategy } from 'passport-local';
 import { AuthService } from '../auth.service';
 
@@ -2393,6 +2449,7 @@ export class LocalStrategy extends PassportStrategy(Strategy, 'local') {
   }
 
   // Si retorna un usuario, Passport lo guardará temporalmente en request.user.
+  // Si lanza UnauthorizedException, NestJS responde 401.
   async validate(email: string, password: string) {
     const user = await this.authService.validateUser(email, password);
 
@@ -2414,10 +2471,15 @@ Este guard activa la strategy `local`.
 Lo usaremos solo en `POST /auth/login`. Antes de que el método `login()` del controller se ejecute, este guard valida email y password.
 
 ```ts
+// Injectable registra este guard como una clase manejada por NestJS.
 import { Injectable } from '@nestjs/common';
+
+// AuthGuard viene de @nestjs/passport.
+// Al pasarle 'local', NestJS ejecuta LocalStrategy.
 import { AuthGuard } from '@nestjs/passport';
 
 // Usa la estrategia local.strategy.ts para validar email y password.
+// No escribimos lógica aquí porque AuthGuard('local') ya sabe llamar a LocalStrategy.validate().
 @Injectable()
 export class LocalAuthGuard extends AuthGuard('local') {}
 ```
@@ -2435,7 +2497,12 @@ Lo que retorna `validate()` queda disponible como `request.user`.
 ```ts
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+
+// PassportStrategy adapta passport-jwt al estilo de NestJS.
 import { PassportStrategy } from '@nestjs/passport';
+
+// ExtractJwt sabe extraer el token desde headers HTTP.
+// Strategy es la estrategia JWT real de Passport.
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import type { AuthenticatedUser } from '../types/authenticated-user.type';
 
@@ -2462,6 +2529,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   }
 
   // Lo que retorna validate queda disponible como request.user.
+  // Importante: aquí no consultamos la base de datos.
+  // Confiamos en el payload porque el token ya fue verificado con JWT_ACCESS_SECRET.
   validate(payload: JwtPayload): AuthenticatedUser {
     return {
       id: payload.sub,
@@ -2482,30 +2551,49 @@ En este tutorial será un guard global: por defecto protege todos los endpoints.
 
 ```ts
 import { ExecutionContext, Injectable } from '@nestjs/common';
+
+// Reflector permite leer metadata creada con SetMetadata.
+// En este tutorial lo usamos para detectar si una ruta tiene @Public().
 import { Reflector } from '@nestjs/core';
+
+// AuthGuard('jwt') sabe ejecutar JwtStrategy.
 import { AuthGuard } from '@nestjs/passport';
+
+// Importamos la misma llave que usó @Public().
+// Así el guard sabe exactamente qué metadata debe buscar.
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator';
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
+  // Reflector es inyectado por NestJS.
+  // Lo necesitamos para leer metadata del método o controller actual.
   constructor(private readonly reflector: Reflector) {
     super();
   }
 
   // Este guard se ejecuta antes de los endpoints protegidos.
   canActivate(context: ExecutionContext) {
-    // Revisa si el controller o método tiene @Public().
+    // context.getHandler() representa el método del controller.
+    // Ejemplo: login(), register(), findAll().
+    //
+    // context.getClass() representa la clase controller completa.
+    // Ejemplo: AuthController o UsersController.
+    //
+    // getAllAndOverride busca metadata primero en el método y luego en la clase.
+    // Si encuentra @Public(), isPublic será true.
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
 
     if (isPublic) {
-      // Si es público, no pedimos JWT.
+      // Si la ruta tiene @Public(), no pedimos JWT.
+      // Esto permite entrar a login/register/refresh sin token.
       return true;
     }
 
     // Si no es público, delegamos la validación a passport-jwt.
+    // Passport ejecutará JwtStrategy, revisará el Bearer token y llenará request.user.
     return super.canActivate(context);
   }
 }
