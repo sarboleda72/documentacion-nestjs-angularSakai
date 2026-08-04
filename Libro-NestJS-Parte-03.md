@@ -294,7 +294,7 @@ export type AuthenticatedUser = {
 
 ```ts
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
-import { AuthenticatedUser } from '../types/authenticated-user.type';
+import type { AuthenticatedUser } from '../types/authenticated-user.type';
 
 export const CurrentUser = createParamDecorator(
   (_data: unknown, context: ExecutionContext): AuthenticatedUser => {
@@ -413,7 +413,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { AuthenticatedUser } from '../types/authenticated-user.type';
+import type { AuthenticatedUser } from '../types/authenticated-user.type';
 
 type JwtPayload = {
   sub: string;
@@ -478,12 +478,13 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import type { JwtSignOptions } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'node:crypto';
 import { UsersService } from '../users/users.service';
 import { AuthRepository } from './auth.repository';
 import { RegisterDto } from './dto/register.dto';
-import { AuthenticatedUser } from './types/authenticated-user.type';
+import type { AuthenticatedUser } from './types/authenticated-user.type';
 
 @Injectable()
 export class AuthService {
@@ -530,6 +531,10 @@ export class AuthService {
 
   async login(user: AuthenticatedUser) {
     const refreshTokenId = randomUUID();
+    const accessTokenExpiresIn =
+      this.config.getOrThrow<JwtSignOptions['expiresIn']>('JWT_ACCESS_EXPIRES_IN');
+    const refreshTokenExpiresIn =
+      this.config.getOrThrow<JwtSignOptions['expiresIn']>('JWT_REFRESH_EXPIRES_IN');
 
     const accessToken = await this.jwtService.signAsync(
       {
@@ -539,7 +544,7 @@ export class AuthService {
       },
       {
         secret: this.config.getOrThrow<string>('JWT_ACCESS_SECRET'),
-        expiresIn: this.config.getOrThrow<string>('JWT_ACCESS_EXPIRES_IN'),
+        expiresIn: accessTokenExpiresIn,
       },
     );
 
@@ -550,7 +555,7 @@ export class AuthService {
       },
       {
         secret: this.config.getOrThrow<string>('JWT_REFRESH_SECRET'),
-        expiresIn: this.config.getOrThrow<string>('JWT_REFRESH_EXPIRES_IN'),
+        expiresIn: refreshTokenExpiresIn,
       },
     );
 
@@ -650,7 +655,7 @@ import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { LocalAuthGuard } from './guards/local-auth.guard';
-import { AuthenticatedUser } from './types/authenticated-user.type';
+import type { AuthenticatedUser } from './types/authenticated-user.type';
 
 @Controller('auth')
 export class AuthController {
@@ -1024,7 +1029,7 @@ import { AuthService } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { LoginDto } from './dto/login.dto';
 import { LocalAuthGuard } from './guards/local-auth.guard';
-import { AuthenticatedUser } from './types/authenticated-user.type';
+import type { AuthenticatedUser } from './types/authenticated-user.type';
 
 @ApiTags('Auth')
 @Controller('auth')

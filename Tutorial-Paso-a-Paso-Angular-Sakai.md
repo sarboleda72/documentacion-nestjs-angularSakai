@@ -1017,6 +1017,32 @@ El guard evita que el usuario entre a rutas privadas si no tiene token.
 
 Este guard mejora la experiencia del usuario en Angular. Sin embargo, no reemplaza al guard del backend. Aunque alguien modifique el frontend y salte este guard, NestJS seguirá protegiendo sus endpoints.
 
+En el Paso 4 ya habíamos dejado creado este archivo:
+
+```text
+src/app/core/guards/auth.guard.ts
+```
+
+Si el archivo ya existe, simplemente ábrelo.
+
+Si el archivo no existe, créalo con estos comandos.
+
+En PowerShell:
+
+```bash
+New-Item -ItemType Directory -Force -Path src/app/core/guards
+New-Item -ItemType File -Force -Path src/app/core/guards/auth.guard.ts
+```
+
+En macOS, Linux o Git Bash:
+
+```bash
+mkdir -p src/app/core/guards
+touch src/app/core/guards/auth.guard.ts
+```
+
+Luego copia el siguiente contenido dentro de `auth.guard.ts`.
+
 ### `src/app/core/guards/auth.guard.ts`
 
 ```ts

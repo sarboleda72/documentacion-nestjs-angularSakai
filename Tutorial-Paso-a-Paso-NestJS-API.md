@@ -180,7 +180,10 @@ Antes de escribir código, conviene aclarar algunos términos que aparecerán du
 | Pipe | Pieza que valida o transforma datos antes del controller | `ValidationPipe` valida un DTO |
 | Decorator | Anotación que agrega metadata a clases o métodos | `@Controller('users')`, `@Post()` |
 | Guard | Pieza que decide si una petición puede continuar | `JwtAuthGuard` exige token válido |
+| Passport | Librería de autenticación que NestJS puede usar con strategies | `passport-local`, `passport-jwt` |
 | Strategy | Regla de Passport para autenticar de una forma concreta | `LocalStrategy`, `JwtStrategy` |
+| Common | Carpeta para código compartido por varios módulos | `src/common/decorators/public.decorator.ts` |
+| `@nestjs/common` | Paquete oficial de NestJS con decoradores, pipes, guards y excepciones | `Controller`, `Injectable`, `NotFoundException` |
 | Migration | Archivo que describe cambios en la base de datos | Crear tabla `User` |
 | Seed | Script que inserta datos iniciales | Crear usuario admin |
 | Hash | Resultado no reversible de una contraseña | bcrypt genera `passwordHash` |
@@ -350,6 +353,80 @@ export class JwtAuthGuard extends AuthGuard('jwt') {}
 ```
 
 Si el token JWT es válido, la petición continúa. Si no, NestJS responde con error `401 Unauthorized`.
+
+### Passport
+
+Passport es una librería de autenticación muy usada en Node.js.
+
+NestJS no nos obliga a usar Passport, pero se integra muy bien con él mediante `@nestjs/passport`.
+
+La idea de Passport es separar la autenticación en **estrategias**.
+
+En este tutorial usaremos dos:
+
+| Estrategia | Paquete | Para qué sirve |
+| --- | --- | --- |
+| Local strategy | `passport-local` | Validar login con `email` y `password` |
+| JWT strategy | `passport-jwt` | Validar peticiones protegidas usando un token JWT |
+
+Ejemplo mental:
+
+```text
+Login -> LocalStrategy -> valida email/password -> devuelve usuario
+Ruta protegida -> JwtStrategy -> valida token -> deja pasar o responde 401
+```
+
+En el código lo veremos así:
+
+```ts
+export class LocalStrategy extends PassportStrategy(Strategy, 'local') {}
+```
+
+y:
+
+```ts
+export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {}
+```
+
+Luego los guards usan esas estrategias:
+
+```ts
+export class LocalAuthGuard extends AuthGuard('local') {}
+export class JwtAuthGuard extends AuthGuard('jwt') {}
+```
+
+Resumen simple:
+
+- Passport ofrece la mecánica de autenticación.
+- Las strategies definen cómo autenticar.
+- Los guards deciden cuándo aplicar esa autenticación en una ruta.
+
+### Common
+
+En este tutorial aparecerán dos cosas parecidas, pero no significan lo mismo:
+
+| Nombre | Qué es | Ejemplo |
+| --- | --- | --- |
+| `@nestjs/common` | Paquete oficial de NestJS | `import { Injectable } from '@nestjs/common'` |
+| `src/common` | Carpeta creada por nosotros | `src/common/decorators/public.decorator.ts` |
+
+`@nestjs/common` viene instalado con NestJS. De ahí importamos decoradores, excepciones y utilidades como:
+
+```ts
+import { Injectable, NotFoundException } from '@nestjs/common';
+```
+
+En cambio, `src/common` es una carpeta propia del proyecto. La usamos para guardar código que puede ser usado por varios módulos.
+
+Ejemplo:
+
+```text
+src/common/
+  decorators/
+    public.decorator.ts
+```
+
+Ese decorador `@Public()` no pertenece solo a `AuthModule` ni solo a `UsersModule`. Puede servir para cualquier endpoint que queramos marcar como público, por eso lo ubicamos en `common`.
 
 ### Migration
 
@@ -611,6 +688,8 @@ touch src/config/env.validation.ts
 ```
 
 Crea `src/config/env.validation.ts`:
+
+Nota de capa: esta pieza pertenece a la configuración del proyecto. Sirve para validar variables de entorno antes de que la aplicación arranque; así evitamos errores más difíciles de entender cuando NestJS o Prisma ya están ejecutándose.
 
 ```ts
 import * as Joi from 'joi';
@@ -977,6 +1056,8 @@ Ese archivo todavía está vacío. En los siguientes pasos vamos a crear `Prisma
 
 Crea `src/prisma/prisma.service.ts`:
 
+Nota de capa: `PrismaService` es un service compartido. No contiene reglas de negocio de usuarios o autenticación; su responsabilidad es abrir y cerrar la conexión con PostgreSQL y entregar Prisma Client a las demás capas.
+
 ```ts
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -1018,6 +1099,8 @@ export class PrismaService
 ```
 
 Edita `src/prisma/prisma.module.ts`:
+
+Nota de capa: `PrismaModule` es el module que agrupa y exporta `PrismaService`. Cuando otro módulo importa `PrismaModule`, puede inyectar `PrismaService` sin crear una conexión nueva manualmente.
 
 ```ts
 import { Module } from '@nestjs/common';
@@ -1231,6 +1314,8 @@ Nota importante sobre los decoradores de DTOs: los decoradores como `@IsEmail()`
 
 ### `src/users/dto/create-user.dto.ts`
 
+Nota de capa: la capa `dto` sirve para definir y validar los datos que llegan desde el frontend, Postman o cualquier cliente HTTP. Aquí decidimos qué campos acepta la API antes de que el controller y el service trabajen con esos datos.
+
 ```ts
 import { IsEmail, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
 
@@ -1282,6 +1367,8 @@ Qué podrías modificar aquí:
 - Agregar validaciones más específicas, como `@IsUUID()`, `@IsDateString()` o `@Matches()`.
 
 ### `src/users/dto/update-user.dto.ts`
+
+Nota de capa: este también es un `dto`, pero para actualización. Como se usa con `PATCH`, sus campos son opcionales: el cliente puede enviar solo lo que quiere modificar.
 
 ```ts
 import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
@@ -1336,6 +1423,8 @@ Qué podrías modificar aquí:
 - Quitar `isActive` si la activación/desactivación debe manejarse solo con endpoints específicos.
 
 ### `src/users/users.repository.ts`
+
+Nota de capa: la capa `repository` concentra las consultas a la base de datos. Si mañana cambia una consulta de Prisma, normalmente se cambia aquí y no en el controller.
 
 ```ts
 import { Injectable } from '@nestjs/common';
@@ -1430,6 +1519,8 @@ export class UsersRepository {
 
 ### `src/users/users.service.ts`
 
+Nota de capa: la capa `service` contiene reglas de negocio. Aquí decidimos cosas como "no permitir correos duplicados", "hashear el password" o "desactivar en vez de borrar".
+
 ```ts
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -1523,6 +1614,8 @@ export class UsersService {
 
 ### `src/users/users.controller.ts`
 
+Nota de capa: la capa `controller` recibe peticiones HTTP y las conecta con el service. Aquí viven rutas como `GET`, `POST`, `PATCH` y `DELETE`, pero no debería vivir la lógica pesada del negocio.
+
 ```ts
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -1568,6 +1661,8 @@ export class UsersController {
 ```
 
 ### `src/users/users.module.ts`
+
+Nota de capa: la capa `module` agrupa las piezas relacionadas. En este caso `UsersModule` reúne controller, service, repository y la conexión con `PrismaModule`.
 
 ```ts
 import { Module } from '@nestjs/common';
@@ -1637,6 +1732,8 @@ Postman -> Controller -> Service -> Repository -> Prisma -> PostgreSQL
 ```
 
 Más adelante, cuando agreguemos autenticación, estas mismas rutas quedarán protegidas.
+
+Nota importante: en este paso las rutas de usuarios todavía son públicas. La protección no se agregará dentro de `UsersController`; se activará después, cuando registremos un guard global en `AuthModule`.
 
 ### Levantar el proyecto
 
@@ -1886,10 +1983,28 @@ Ahora sí tiene más sentido agregar autenticación, porque ya sabemos que el CR
 
 ## Paso 13: crear autenticación
 
+Primero vamos a pedirle a Nest CLI que genere la base del módulo de autenticación:
+
 ```bash
 nest generate module auth
 nest generate controller auth --no-spec
 nest generate service auth --no-spec
+```
+
+Estos tres comandos generan:
+
+```text
+src/auth/
+  auth.controller.ts
+  auth.module.ts
+  auth.service.ts
+```
+
+Importante: Nest CLI solo genera el módulo, controller y service. Los DTOs, guards, strategies, decorators, types y repository los vamos a crear manualmente.
+
+Crea las carpetas manuales:
+
+```bash
 mkdir src/auth/dto
 mkdir src/auth/guards
 mkdir src/auth/strategies
@@ -1899,7 +2014,124 @@ mkdir src/common
 mkdir src/common/decorators
 ```
 
+Ahora crea los archivos manuales.
+
+En PowerShell:
+
+```bash
+New-Item -ItemType File -Force -Path src/auth/types/authenticated-user.type.ts
+New-Item -ItemType File -Force -Path src/auth/dto/register.dto.ts
+New-Item -ItemType File -Force -Path src/auth/dto/login.dto.ts
+New-Item -ItemType File -Force -Path src/auth/dto/refresh-token.dto.ts
+New-Item -ItemType File -Force -Path src/common/decorators/public.decorator.ts
+New-Item -ItemType File -Force -Path src/auth/decorators/current-user.decorator.ts
+New-Item -ItemType File -Force -Path src/auth/auth.repository.ts
+New-Item -ItemType File -Force -Path src/auth/strategies/local.strategy.ts
+New-Item -ItemType File -Force -Path src/auth/guards/local-auth.guard.ts
+New-Item -ItemType File -Force -Path src/auth/strategies/jwt.strategy.ts
+New-Item -ItemType File -Force -Path src/auth/guards/jwt-auth.guard.ts
+```
+
+Si estás usando macOS, Linux o Git Bash:
+
+```bash
+touch src/auth/types/authenticated-user.type.ts
+touch src/auth/dto/register.dto.ts
+touch src/auth/dto/login.dto.ts
+touch src/auth/dto/refresh-token.dto.ts
+touch src/common/decorators/public.decorator.ts
+touch src/auth/decorators/current-user.decorator.ts
+touch src/auth/auth.repository.ts
+touch src/auth/strategies/local.strategy.ts
+touch src/auth/guards/local-auth.guard.ts
+touch src/auth/strategies/jwt.strategy.ts
+touch src/auth/guards/jwt-auth.guard.ts
+```
+
+Al final de este paso vamos a trabajar con esta estructura:
+
+```text
+src/auth/
+  auth.controller.ts
+  auth.module.ts
+  auth.repository.ts
+  auth.service.ts
+  decorators/
+    current-user.decorator.ts
+  dto/
+    login.dto.ts
+    refresh-token.dto.ts
+    register.dto.ts
+  guards/
+    jwt-auth.guard.ts
+    local-auth.guard.ts
+  strategies/
+    jwt.strategy.ts
+    local.strategy.ts
+  types/
+    authenticated-user.type.ts
+
+src/common/
+  decorators/
+    public.decorator.ts
+```
+
+Luego copiaremos el contenido correspondiente en cada archivo.
+
+### Mapa del módulo de autenticación
+
+Antes de copiar código, mira qué papel cumple cada archivo.
+
+| Archivo | Tipo de pieza | Para qué sirve |
+| --- | --- | --- |
+| `authenticated-user.type.ts` | Type | Define la forma mínima del usuario autenticado |
+| `register.dto.ts` | DTO | Define y valida los datos para registrar usuario |
+| `login.dto.ts` | DTO | Define y valida los datos para iniciar sesión |
+| `refresh-token.dto.ts` | DTO | Define y valida el refresh token recibido |
+| `public.decorator.ts` | Decorator | Marca endpoints que no necesitan JWT |
+| `current-user.decorator.ts` | Decorator | Permite leer el usuario autenticado desde `request.user` |
+| `auth.repository.ts` | Repository | Consulta y actualiza refresh tokens en base de datos |
+| `local.strategy.ts` | Passport strategy | Valida email y password durante login |
+| `local-auth.guard.ts` | Guard | Ejecuta `LocalStrategy` en `POST /auth/login` |
+| `jwt.strategy.ts` | Passport strategy | Valida el access token enviado como Bearer token |
+| `jwt-auth.guard.ts` | Guard | Protege rutas privadas usando `JwtStrategy` |
+| `auth.service.ts` | Service | Contiene la lógica de registro, login, refresh y logout |
+| `auth.controller.ts` | Controller | Expone los endpoints HTTP de autenticación |
+| `auth.module.ts` | Module | Registra services, strategies, guards y controller de auth |
+
+Flujo mental:
+
+```text
+Registro -> AuthController -> AuthService -> UsersService -> Tokens
+Login -> LocalAuthGuard -> LocalStrategy -> AuthService.validateUser() -> Tokens
+Ruta privada -> JwtAuthGuard -> JwtStrategy -> request.user
+Refresh -> AuthService.refresh() -> AuthRepository -> Tokens nuevos
+Logout -> AuthService.logout() -> AuthRepository revoca tokens
+```
+
+Orden recomendado para copiar y entender:
+
+| Orden | Archivo | Por qué primero |
+| --- | --- | --- |
+| 1 | Types y DTOs | Definen la forma de los datos |
+| 2 | Decorators | Permiten marcar rutas públicas y leer usuario actual |
+| 3 | Repository | Prepara acceso a refresh tokens |
+| 4 | Strategies | Definen cómo autenticar con password o JWT |
+| 5 | Guards | Aplican las strategies en endpoints |
+| 6 | Service | Une usuarios, tokens, bcrypt y refresh tokens |
+| 7 | Controller | Expone rutas HTTP |
+| 8 | Module | Registra todo en NestJS |
+| 9 | AppModule | Conecta `AuthModule` con la aplicación |
+
 ### `src/auth/types/authenticated-user.type.ts`
+
+Nota de capa: un `type` no crea comportamiento en la aplicación. Sirve para que TypeScript entienda la forma de un dato y nos ayude a evitar errores mientras programamos.
+
+Este archivo no ejecuta lógica. Solo define un tipo TypeScript.
+
+Lo usamos para que varias piezas hablen del "usuario autenticado" con la misma forma: `id`, `email` y `role`.
+
+No incluimos `passwordHash` porque ese dato nunca debe circular como usuario autenticado.
 
 ```ts
 // Forma mínima del usuario autenticado que guardaremos en request.user.
@@ -1912,6 +2144,12 @@ export type AuthenticatedUser = {
 ```
 
 ### `src/auth/dto/register.dto.ts`
+
+Nota de capa: la capa `dto` verifica campos y datos enviados desde el frontend, Postman o cualquier cliente. Si el body no cumple estas reglas, NestJS responde `400 Bad Request` antes de llegar al service.
+
+Este DTO define qué datos acepta el endpoint de registro.
+
+El cliente enviará `email`, `name` y `password`. NestJS valida esos datos antes de llamar al service.
 
 ```ts
 import { IsEmail, IsString, MinLength } from 'class-validator';
@@ -1951,6 +2189,12 @@ Qué podrías modificar aquí:
 
 ### `src/auth/dto/login.dto.ts`
 
+Nota de capa: este `dto` representa el body del login. Aunque el frontend también valide, el backend siempre debe validar otra vez porque cualquier cliente puede llamar la API.
+
+Este DTO define qué datos acepta el endpoint de login.
+
+Aquí solo pedimos credenciales. No pedimos `name` porque iniciar sesión no crea ni edita el usuario.
+
 ```ts
 import { IsEmail, IsString, MinLength } from 'class-validator';
 
@@ -1983,6 +2227,12 @@ Qué podrías modificar aquí:
 
 ### `src/auth/dto/refresh-token.dto.ts`
 
+Nota de capa: este `dto` valida la entrada mínima para renovar sesión. La validación fuerte del token ocurre después en el service.
+
+Este DTO define el body de `/auth/refresh`.
+
+El cliente enviará un `refreshToken`, y después `AuthService.refresh()` verificará firma, expiración, revocación y hash.
+
 ```ts
 import { IsString } from 'class-validator';
 
@@ -2008,6 +2258,18 @@ Qué podrías modificar aquí:
 
 ### `src/common/decorators/public.decorator.ts`
 
+Nota de capa: un `decorator` agrega metadata o información extra a clases, métodos o parámetros. Aquí lo usamos para marcar rutas públicas.
+
+Este decorador sirve para marcar rutas públicas.
+
+Como más adelante haremos que `JwtAuthGuard` sea global, todas las rutas quedarán protegidas por defecto. Entonces necesitamos una forma de decir: "esta ruta sí puede entrar sin token".
+
+Ejemplos de rutas públicas:
+
+- `POST /auth/register`.
+- `POST /auth/login`.
+- `POST /auth/refresh`.
+
 ```ts
 import { SetMetadata } from '@nestjs/common';
 
@@ -2021,9 +2283,17 @@ export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
 
 ### `src/auth/decorators/current-user.decorator.ts`
 
+Nota de capa: este `decorator` ayuda a leer datos de la petición sin repetir código. Convierte una lectura repetitiva de `request.user` en algo más limpio: `@CurrentUser()`.
+
+Este decorador evita repetir código en los controllers.
+
+Cuando `JwtStrategy` valida un token, Passport guarda el usuario en `request.user`. Con `@CurrentUser()` podemos leer ese usuario directamente en el método del controller.
+
+Sin este decorador tendríamos que acceder manualmente al request cada vez.
+
 ```ts
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
-import { AuthenticatedUser } from '../types/authenticated-user.type';
+import type { AuthenticatedUser } from '../types/authenticated-user.type';
 
 // Decorador para leer request.user sin repetir código en cada controller.
 // request.user lo llena Passport después de validar el JWT.
@@ -2036,6 +2306,14 @@ export const CurrentUser = createParamDecorator(
 ```
 
 ### `src/auth/auth.repository.ts`
+
+Nota de capa: la capa `repository` se comunica con la base de datos. En auth la usamos para guardar, buscar y revocar refresh tokens usando Prisma.
+
+Este repository se encarga de las consultas relacionadas con refresh tokens.
+
+Lo separamos del service para que `AuthService` se concentre en reglas de autenticación y no en detalles de Prisma.
+
+Aquí guardamos refresh tokens, buscamos tokens y los revocamos.
 
 ```ts
 import { Injectable } from '@nestjs/common';
@@ -2089,6 +2367,14 @@ export class AuthRepository {
 
 ### `src/auth/strategies/local.strategy.ts`
 
+Nota de capa: una `strategy` define una forma concreta de autenticar. `LocalStrategy` autentica con email y password.
+
+Esta strategy se usa solo en login.
+
+Su trabajo es recibir `email` y `password`, llamar a `AuthService.validateUser()` y decidir si esas credenciales son válidas.
+
+Si son válidas, Passport coloca el usuario en `request.user`. Si no son válidas, responde `401 Unauthorized`.
+
 ```ts
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
@@ -2121,6 +2407,12 @@ export class LocalStrategy extends PassportStrategy(Strategy, 'local') {
 
 ### `src/auth/guards/local-auth.guard.ts`
 
+Nota de capa: un `guard` decide si una petición puede continuar. `LocalAuthGuard` ejecuta la strategy local antes del método `login()`.
+
+Este guard activa la strategy `local`.
+
+Lo usaremos solo en `POST /auth/login`. Antes de que el método `login()` del controller se ejecute, este guard valida email y password.
+
 ```ts
 import { Injectable } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
@@ -2132,12 +2424,20 @@ export class LocalAuthGuard extends AuthGuard('local') {}
 
 ### `src/auth/strategies/jwt.strategy.ts`
 
+Nota de capa: esta `strategy` define cómo validar un JWT. Es la pieza que interpreta el access token enviado por el cliente.
+
+Esta strategy se usa en rutas protegidas.
+
+Su trabajo es leer el access token desde el header `Authorization: Bearer TOKEN`, verificarlo con `JWT_ACCESS_SECRET` y convertir el payload en un usuario autenticado.
+
+Lo que retorna `validate()` queda disponible como `request.user`.
+
 ```ts
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { AuthenticatedUser } from '../types/authenticated-user.type';
+import type { AuthenticatedUser } from '../types/authenticated-user.type';
 
 type JwtPayload = {
   // sub normalmente representa el id del usuario dentro de un JWT.
@@ -2174,6 +2474,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
 ### `src/auth/guards/jwt-auth.guard.ts`
 
+Nota de capa: este `guard` protege rutas privadas. Si no hay token válido, corta la petición antes de que llegue al controller.
+
+Este guard protege rutas usando la strategy `jwt`.
+
+En este tutorial será un guard global: por defecto protege todos los endpoints. Si un endpoint tiene `@Public()`, el guard lo deja pasar sin token.
+
 ```ts
 import { ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -2207,16 +2513,44 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
 ### `src/auth/auth.service.ts`
 
+Nota de capa: la capa `service` contiene la lógica de negocio. En autenticación, aquí viven decisiones como validar password, emitir tokens, rotar refresh tokens y cerrar sesión.
+
+Este es el corazón de la autenticación.
+
+Aquí viven las reglas principales:
+
+- Registrar usuario.
+- Validar credenciales.
+- Crear access token.
+- Crear refresh token.
+- Guardar hash del refresh token.
+- Renovar sesión.
+- Revocar tokens al cerrar sesión.
+
+`AuthService` no expone endpoints directamente. Eso lo hace `AuthController`. El service solo contiene la lógica.
+
+Métodos principales:
+
+| Método | Quién lo llama | Qué hace |
+| --- | --- | --- |
+| `register()` | `AuthController.register()` | Crea usuario y devuelve tokens |
+| `validateUser()` | `LocalStrategy.validate()` | Verifica email, usuario activo y password |
+| `login()` | `AuthController.login()` y `register()` | Crea access token, refresh token y guarda hash |
+| `refresh()` | `AuthController.refresh()` | Valida refresh token, revoca el anterior y emite nuevos tokens |
+| `logout()` | `AuthController.logout()` | Revoca refresh tokens activos del usuario |
+| `calculateRefreshExpiration()` | `login()` | Calcula fecha de expiración del refresh token |
+
 ```ts
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import type { JwtSignOptions } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'node:crypto';
 import { UsersService } from '../users/users.service';
 import { AuthRepository } from './auth.repository';
 import { RegisterDto } from './dto/register.dto';
-import { AuthenticatedUser } from './types/authenticated-user.type';
+import type { AuthenticatedUser } from './types/authenticated-user.type';
 
 @Injectable()
 export class AuthService {
@@ -2275,6 +2609,10 @@ export class AuthService {
   async login(user: AuthenticatedUser) {
     // jti identifica este refresh token en base de datos.
     const refreshTokenId = randomUUID();
+    const accessTokenExpiresIn =
+      this.config.getOrThrow<JwtSignOptions['expiresIn']>('JWT_ACCESS_EXPIRES_IN');
+    const refreshTokenExpiresIn =
+      this.config.getOrThrow<JwtSignOptions['expiresIn']>('JWT_REFRESH_EXPIRES_IN');
 
     const accessToken = await this.jwtService.signAsync(
       {
@@ -2285,7 +2623,7 @@ export class AuthService {
       },
       {
         secret: this.config.getOrThrow<string>('JWT_ACCESS_SECRET'),
-        expiresIn: this.config.getOrThrow<string>('JWT_ACCESS_EXPIRES_IN'),
+        expiresIn: accessTokenExpiresIn,
       },
     );
 
@@ -2297,7 +2635,7 @@ export class AuthService {
       },
       {
         secret: this.config.getOrThrow<string>('JWT_REFRESH_SECRET'),
-        expiresIn: this.config.getOrThrow<string>('JWT_REFRESH_EXPIRES_IN'),
+        expiresIn: refreshTokenExpiresIn,
       },
     );
 
@@ -2396,6 +2734,27 @@ export class AuthService {
 
 ### `src/auth/auth.controller.ts`
 
+Nota de capa: la capa `controller` expone endpoints HTTP. Su trabajo es recibir requests, llamar al service y devolver respuestas.
+
+Este controller expone las rutas HTTP de autenticación.
+
+Aquí conectamos endpoints con métodos del service:
+
+| Endpoint | Método | Qué hace |
+| --- | --- | --- |
+| `POST /auth/register` | `register()` | Crea usuario y devuelve tokens |
+| `POST /auth/login` | `login()` | Valida credenciales y devuelve tokens |
+| `POST /auth/refresh` | `refresh()` | Renueva access token usando refresh token |
+| `POST /auth/logout` | `logout()` | Revoca tokens activos del usuario |
+| `GET /auth/me` | `me()` | Devuelve usuario autenticado actual |
+
+Recuerda que en `main.ts` agregamos el prefijo global `api/v1`. Por eso en Postman las rutas reales serán:
+
+```text
+POST /api/v1/auth/login
+GET /api/v1/auth/me
+```
+
 ```ts
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { Public } from '../common/decorators/public.decorator';
@@ -2405,7 +2764,7 @@ import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { LocalAuthGuard } from './guards/local-auth.guard';
-import { AuthenticatedUser } from './types/authenticated-user.type';
+import type { AuthenticatedUser } from './types/authenticated-user.type';
 
 // Todas las rutas de este controller comienzan con /auth.
 @Controller('auth')
@@ -2454,6 +2813,36 @@ export class AuthController {
 ```
 
 ### `src/auth/auth.module.ts`
+
+Nota de capa: la capa `module` registra y conecta piezas relacionadas. `AuthModule` le dice a NestJS qué controller, service, guards y strategies pertenecen a autenticación.
+
+Este módulo registra todo lo que pertenece a autenticación.
+
+Aquí NestJS aprende:
+
+- Qué controller maneja `/auth`.
+- Qué service contiene la lógica.
+- Qué repository consulta refresh tokens.
+- Qué strategies usará Passport.
+- Qué guard global protegerá los endpoints.
+
+La parte más importante es `APP_GUARD`, porque hace que `JwtAuthGuard` se aplique globalmente.
+
+Esto significa algo muy importante: cuando registremos este guard global, también quedarán protegidas las rutas de `UsersController`, aunque no escribamos `@UseGuards()` dentro de `users.controller.ts`.
+
+En otras palabras, aquí es donde protegemos las rutas de usuarios:
+
+```text
+AuthModule registra APP_GUARD
+        ↓
+JwtAuthGuard se vuelve global
+        ↓
+Todas las rutas piden token por defecto
+        ↓
+UsersController queda protegido automáticamente
+```
+
+La única forma de dejar una ruta pública será marcarla con `@Public()`, como hicimos en `register`, `login` y `refresh`.
 
 ```ts
 import { Module } from '@nestjs/common';
@@ -2512,13 +2901,15 @@ import { UsersModule } from './users/users.module';
     }),
     UsersModule,
     // AuthModule agrega endpoints de login, registro, refresh y logout.
+    // También activa el JwtAuthGuard global definido dentro de AuthModule.
+    // Desde este momento, las rutas de usuarios quedan protegidas y piden Bearer token.
     AuthModule,
   ],
 })
 export class AppModule {}
 ```
 
-## Paso 14: probar la API
+## Paso 14: probar la API con Postman
 
 Arranca:
 
@@ -2526,61 +2917,160 @@ Arranca:
 npm run start:dev
 ```
 
+Todas las pruebas de este paso se harán desde Postman.
+
+Configuración base:
+
+| Dato | Valor |
+| --- | --- |
+| Base URL | `http://localhost:3000/api/v1` |
+| Body | `raw` -> `JSON` |
+| Header para JSON | `Content-Type: application/json` |
+| Header para rutas protegidas | `Authorization: Bearer ACCESS_TOKEN_AQUI` |
+
+Nota: cuando un endpoint devuelva `accessToken` y `refreshToken`, cópialos temporalmente en un bloc de notas o en variables de Postman. Los usaremos en las siguientes peticiones.
+
 ### Registrar usuario
 
-```bash
-curl -X POST http://localhost:3000/api/v1/auth/register \
-  -H "Content-Type: application/json" \
-  -d "{\"email\":\"ana@example.com\",\"name\":\"Ana\",\"password\":\"Secret123\"}"
+En Postman crea una petición:
+
+| Campo | Valor |
+| --- | --- |
+| Método | `POST` |
+| URL | `http://localhost:3000/api/v1/auth/register` |
+| Body | `raw` -> `JSON` |
+
+Body:
+
+```json
+{
+  "email": "ana@example.com",
+  "name": "Ana",
+  "password": "Secret123"
+}
 ```
+
+Respuesta esperada:
+
+- `accessToken`
+- `refreshToken`
+- `tokenType`
 
 Guarda `accessToken` y `refreshToken`.
 
 ### Login
 
-```bash
-curl -X POST http://localhost:3000/api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d "{\"email\":\"ana@example.com\",\"password\":\"Secret123\"}"
+En Postman crea una petición:
+
+| Campo | Valor |
+| --- | --- |
+| Método | `POST` |
+| URL | `http://localhost:3000/api/v1/auth/login` |
+| Body | `raw` -> `JSON` |
+
+Body:
+
+```json
+{
+  "email": "ana@example.com",
+  "password": "Secret123"
+}
 ```
+
+Respuesta esperada: otro par de tokens. Puedes usar el nuevo `accessToken` para las rutas protegidas.
 
 ### Usuario actual
 
-```bash
-curl http://localhost:3000/api/v1/auth/me \
-  -H "Authorization: Bearer ACCESS_TOKEN_AQUI"
-```
+En Postman crea una petición:
+
+| Campo | Valor |
+| --- | --- |
+| Método | `GET` |
+| URL | `http://localhost:3000/api/v1/auth/me` |
+| Header | `Authorization: Bearer ACCESS_TOKEN_AQUI` |
+
+No lleva body.
+
+Respuesta esperada: el usuario autenticado que viene dentro del token.
 
 ### Listar usuarios
 
-```bash
-curl http://localhost:3000/api/v1/users \
-  -H "Authorization: Bearer ACCESS_TOKEN_AQUI"
-```
+En Postman crea una petición:
+
+| Campo | Valor |
+| --- | --- |
+| Método | `GET` |
+| URL | `http://localhost:3000/api/v1/users` |
+| Header | `Authorization: Bearer ACCESS_TOKEN_AQUI` |
+
+No lleva body.
+
+Respuesta esperada: un arreglo JSON con los usuarios.
+
+Nota: esta ruta ahora está protegida porque en el Paso 13 registramos `JwtAuthGuard` como guard global usando `APP_GUARD`. Si intentas llamar esta URL sin el header `Authorization`, NestJS debe responder `401 Unauthorized`.
 
 ### Crear usuario desde endpoint protegido
 
-```bash
-curl -X POST http://localhost:3000/api/v1/users \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer ACCESS_TOKEN_AQUI" \
-  -d "{\"email\":\"user2@example.com\",\"name\":\"Usuario 2\",\"password\":\"Secret123\"}"
+En Postman crea una petición:
+
+| Campo | Valor |
+| --- | --- |
+| Método | `POST` |
+| URL | `http://localhost:3000/api/v1/users` |
+| Header | `Authorization: Bearer ACCESS_TOKEN_AQUI` |
+| Body | `raw` -> `JSON` |
+
+Body:
+
+```json
+{
+  "email": "user2@example.com",
+  "name": "Usuario 2",
+  "password": "Secret123"
+}
 ```
+
+Respuesta esperada: el usuario creado, sin `passwordHash`.
+
+Nota: este endpoint también está protegido por el guard global. Aunque `users.controller.ts` no tenga `@UseGuards()`, la protección viene desde `AuthModule`.
 
 ### Refresh token
 
-```bash
-curl -X POST http://localhost:3000/api/v1/auth/refresh \
-  -H "Content-Type: application/json" \
-  -d "{\"refreshToken\":\"REFRESH_TOKEN_AQUI\"}"
+En Postman crea una petición:
+
+| Campo | Valor |
+| --- | --- |
+| Método | `POST` |
+| URL | `http://localhost:3000/api/v1/auth/refresh` |
+| Body | `raw` -> `JSON` |
+
+Body:
+
+```json
+{
+  "refreshToken": "REFRESH_TOKEN_AQUI"
+}
 ```
+
+Respuesta esperada: un nuevo `accessToken` y un nuevo `refreshToken`.
+
+Nota: después de usar refresh, el refresh token anterior queda revocado. Usa el nuevo en las siguientes pruebas.
 
 ### Logout
 
-```bash
-curl -X POST http://localhost:3000/api/v1/auth/logout \
-  -H "Authorization: Bearer ACCESS_TOKEN_AQUI"
-```
+En Postman crea una petición:
+
+| Campo | Valor |
+| --- | --- |
+| Método | `POST` |
+| URL | `http://localhost:3000/api/v1/auth/logout` |
+| Header | `Authorization: Bearer ACCESS_TOKEN_AQUI` |
+
+No lleva body.
+
+Respuesta esperada: resultado de la revocación de tokens activos del usuario.
+
+Después de logout, intenta llamar de nuevo `POST /auth/refresh` con el refresh token anterior. Debería responder `401 Unauthorized`.
 
 ## Paso 15: comandos útiles del día a día
 
@@ -2627,7 +3117,7 @@ Cuando necesites un CRUD nuevo, por ejemplo `products`, sigue este orden:
 7. Implementa service.
 8. Implementa controller.
 9. Registra módulo en `AppModule`.
-10. Prueba endpoints con `curl` o cliente HTTP.
+10. Prueba endpoints desde Postman.
 
 Ejemplo de comandos:
 
