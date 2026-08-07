@@ -302,7 +302,7 @@ Esto es opcional para levantar Sakai con `npm start`, pero ayuda si quieres usar
 Ubícate en la carpeta donde quieres tener el frontend y ejecuta:
 
 ```bash
-git clone https://github.com/primefaces/sakai-ng.git web-ii-angular
+git clone --recurse-submodules https://github.com/primefaces/sakai-ng.git web-ii-angular
 cd web-ii-angular
 npm install
 ```
@@ -311,11 +311,30 @@ Qué hace cada comando:
 
 | Comando | Explicación |
 | --- | --- |
-| `git clone ... web-ii-angular` | Descarga Sakai y crea una carpeta llamada `web-ii-angular` |
+| `git clone --recurse-submodules ... web-ii-angular` | Descarga Sakai y también descarga sus submódulos, incluyendo los assets de estilos |
 | `cd web-ii-angular` | Entra a la carpeta del frontend |
 | `npm install` | Instala las dependencias del proyecto Angular |
 
-Si no vas a usar `git`, también puedes descargar el ZIP desde el repositorio oficial de Sakai, descomprimirlo y luego ejecutar `npm install` dentro de la carpeta.
+Nota importante sobre `src/assets`: Sakai usa un submódulo Git para traer archivos como `styles.scss` y `tailwind.css`. Si clonas sin submódulos, `npm start` puede fallar con errores como:
+
+```text
+Could not resolve "src/assets/styles.scss"
+Could not resolve "src/assets/tailwind.css"
+```
+
+Si ya clonaste el proyecto y te aparece ese error, entra a la carpeta de Sakai y ejecuta:
+
+```bash
+git submodule update --init --recursive
+```
+
+Luego vuelve a iniciar:
+
+```bash
+npm run start
+```
+
+Si no vas a usar `git`, también puedes descargar el ZIP desde el repositorio oficial de Sakai, descomprimirlo y luego ejecutar `npm install` dentro de la carpeta. Sin embargo, para este tutorial se recomienda usar `git clone --recurse-submodules` porque evita problemas con los assets.
 
 Levanta el proyecto:
 
@@ -326,8 +345,12 @@ npm start
 También puedes usar:
 
 ```bash
-ng serve
+npx ng serve
 ```
+
+Nota: si `ng serve` muestra `ng: command not found`, usa `npx ng serve` o instala Angular CLI globalmente con `npm install -g @angular/cli`.
+
+Después de `npm install`, es posible que npm muestre advertencias de vulnerabilidades. Para este tutorial no ejecutes de entrada `npm audit fix --force`, porque puede actualizar dependencias mayores y romper la plantilla. Primero valida que Sakai levante correctamente.
 
 Abre:
 
@@ -342,21 +365,22 @@ Si ves el dashboard de Sakai, el frontend está funcionando.
 Sakai trae varias carpetas. Las más importantes para este tutorial son:
 
 ```text
-src/app/
-  layout/
-    component/
-      app.menu.ts
-  pages/
-    auth/
-    dashboard/
+src/
   app.config.ts
   app.routes.ts
+  app/
+    layout/
+      component/
+        app.menu.ts
+    pages/
+      auth/
+      dashboard/
 ```
 
 | Archivo o carpeta | Para qué sirve |
 | --- | --- |
-| `src/app/app.routes.ts` | Define las rutas principales del frontend |
-| `src/app/app.config.ts` | Configura providers globales de Angular |
+| `src/app.routes.ts` | Define las rutas principales del frontend |
+| `src/app.config.ts` | Configura providers globales de Angular |
 | `src/app/layout/component/app.menu.ts` | Define los ítems del menú lateral |
 | `src/app/pages/auth` | Contiene pantallas de autenticación |
 | `src/app/pages/dashboard` | Contiene el dashboard inicial |
@@ -944,7 +968,7 @@ Qué podrías modificar aquí:
 
 ## Paso 12: registrar HttpClient e interceptor
 
-Abre `src/app/app.config.ts`.
+Abre `src/app.config.ts`.
 
 Sakai normalmente ya trae configuración global. No reemplaces todo el archivo sin mirar lo que tiene.
 
@@ -964,36 +988,46 @@ Y agrega estos imports:
 
 ```ts
 import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
-import { authInterceptor } from './core/interceptors/auth.interceptor';
+import { authInterceptor } from './app/core/interceptors/auth.interceptor';
 ```
 
-El archivo completo puede verse parecido a esto:
+En Sakai 21 recién clonado, el archivo original se ve parecido a esto:
 
 ```ts
 import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
-import { ApplicationConfig } from '@angular/core';
-import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
-import { provideRouter, withEnabledBlockingInitialNavigation } from '@angular/router';
-import { providePrimeNG } from 'primeng/config';
+import { ApplicationConfig, provideZonelessChangeDetection } from '@angular/core';
+import { provideRouter, withEnabledBlockingInitialNavigation, withInMemoryScrolling } from '@angular/router';
 import Aura from '@primeuix/themes/aura';
+import { providePrimeNG } from 'primeng/config';
+import { authInterceptor } from './app/core/interceptors/auth.interceptor';
 import { appRoutes } from './app.routes';
-import { authInterceptor } from './core/interceptors/auth.interceptor';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideRouter(appRoutes, withEnabledBlockingInitialNavigation()),
-
-    // PrimeNG usa animaciones en componentes como dialog, toast y menus.
-    provideAnimationsAsync(),
+    provideRouter(
+      appRoutes,
+      withInMemoryScrolling({
+        anchorScrolling: 'enabled',
+        scrollPositionRestoration: 'enabled',
+      }),
+      withEnabledBlockingInitialNavigation(),
+    ),
 
     // HttpClient permite usar this.http.get(), this.http.post(), etc.
     // withInterceptors registra nuestro interceptor de JWT.
     provideHttpClient(withFetch(), withInterceptors([authInterceptor])),
 
+    // Sakai 21 viene configurado para Angular zoneless.
+    // Conserva esta línea si ya existe en tu proyecto.
+    provideZonelessChangeDetection(),
+
     // Configuración visual de PrimeNG/Sakai.
     providePrimeNG({
       theme: {
         preset: Aura,
+        options: {
+          darkModeSelector: '.app-dark',
+        },
       },
     }),
   ],
@@ -1008,7 +1042,7 @@ Qué estamos habilitando aquí:
 | --- | --- |
 | `provideHttpClient(...)` | Permite usar `HttpClient` en `AuthService` y `UsersService` |
 | `withInterceptors([authInterceptor])` | Hace que el JWT se agregue a peticiones privadas |
-| `provideAnimationsAsync()` | Permite que componentes de Sakai/PrimeNG como dialog y toast funcionen bien |
+| `provideZonelessChangeDetection()` | Configuración de Angular 21 que ya trae Sakai |
 | `provideRouter(...)` | Permite navegar entre login, dashboard y usuarios |
 
 ## Paso 13: crear guard de autenticación
@@ -1046,11 +1080,11 @@ Luego copia el siguiente contenido dentro de `auth.guard.ts`.
 ### `src/app/core/guards/auth.guard.ts`
 
 ```ts
-import { CanActivateFn, Router } from '@angular/router';
+import { CanActivateChildFn, Router } from '@angular/router';
 import { inject } from '@angular/core';
 import { TokenStorageService } from '../services/token-storage.service';
 
-export const authGuard: CanActivateFn = () => {
+export const authGuard: CanActivateChildFn = () => {
   const tokenStorage = inject(TokenStorageService);
   const router = inject(Router);
 
@@ -1074,20 +1108,32 @@ Comparación rápida:
 
 ## Paso 14: proteger rutas principales
 
-Abre `src/app/app.routes.ts`.
+Abre `src/app.routes.ts`.
 
 En Sakai, las rutas pueden verse parecido a esto:
 
 ```ts
+import { Routes } from '@angular/router';
+import { AppLayout } from './app/layout/component/app.layout';
+import { Dashboard } from './app/pages/dashboard/dashboard';
+import { Documentation } from './app/pages/documentation/documentation';
+import { Landing } from './app/pages/landing/landing';
+import { Notfound } from './app/pages/notfound/notfound';
+
 export const appRoutes: Routes = [
   {
     path: '',
     component: AppLayout,
     children: [
-      { path: '', loadComponent: () => import('./pages/dashboard/dashboard').then((m) => m.Dashboard) },
+      { path: '', component: Dashboard },
+      { path: 'uikit', loadChildren: () => import('./app/pages/uikit/uikit.routes') },
+      { path: 'documentation', component: Documentation },
+      { path: 'pages', loadChildren: () => import('./app/pages/pages.routes') },
     ],
   },
-  { path: 'auth', loadChildren: () => import('./pages/auth/auth.routes') },
+  { path: 'landing', component: Landing },
+  { path: 'notfound', component: Notfound },
+  { path: 'auth', loadChildren: () => import('./app/pages/auth/auth.routes') },
   { path: '**', redirectTo: '/notfound' },
 ];
 ```
@@ -1102,8 +1148,12 @@ Ejemplo:
 
 ```ts
 import { Routes } from '@angular/router';
-import { AppLayout } from './layout/component/app.layout';
-import { authGuard } from './core/guards/auth.guard';
+import { AppLayout } from './app/layout/component/app.layout';
+import { Dashboard } from './app/pages/dashboard/dashboard';
+import { Documentation } from './app/pages/documentation/documentation';
+import { Landing } from './app/pages/landing/landing';
+import { Notfound } from './app/pages/notfound/notfound';
+import { authGuard } from './app/core/guards/auth.guard';
 
 export const appRoutes: Routes = [
   {
@@ -1113,19 +1163,44 @@ export const appRoutes: Routes = [
     // Protege todas las rutas hijas del layout principal.
     canActivateChild: [authGuard],
     children: [
+      // Dashboard de Sakai.
       {
         path: '',
-        loadComponent: () => import('./pages/dashboard/dashboard').then((m) => m.Dashboard),
+        component: Dashboard,
       },
+
+      // Nueva pantalla conectada a NestJS.
       {
         path: 'users',
-        loadComponent: () => import('./pages/users/users').then((m) => m.UsersPage),
+        loadComponent: () => import('./app/pages/users/users').then((m) => m.UsersPage),
+      },
+
+      // Rutas demo de Sakai. Puedes conservarlas para clase.
+      {
+        path: 'uikit',
+        loadChildren: () => import('./app/pages/uikit/uikit.routes'),
+      },
+      {
+        path: 'documentation',
+        component: Documentation,
+      },
+      {
+        path: 'pages',
+        loadChildren: () => import('./app/pages/pages.routes'),
       },
     ],
   },
   {
+    path: 'landing',
+    component: Landing,
+  },
+  {
+    path: 'notfound',
+    component: Notfound,
+  },
+  {
     path: 'auth',
-    loadChildren: () => import('./pages/auth/auth.routes'),
+    loadChildren: () => import('./app/pages/auth/auth.routes'),
   },
   {
     path: '**',
@@ -1157,20 +1232,33 @@ Déjalo así:
 
 ```ts
 import { Routes } from '@angular/router';
+import { Access } from './access';
+import { Error } from './error';
+import { Login } from './login';
 
 export default [
   {
     path: 'login',
-    loadComponent: () => import('./login').then((m) => m.Login),
+    component: Login,
   },
   {
     path: 'register',
     loadComponent: () => import('./register').then((m) => m.Register),
   },
+  {
+    path: 'access',
+    component: Access,
+  },
+  {
+    path: 'error',
+    component: Error,
+  },
 ] as Routes;
 ```
 
-Si tu Sakai trae rutas como `error` o `access`, puedes conservarlas. Lo importante para este tutorial es tener:
+En el Sakai recién clonado ya existen `login`, `access` y `error`. En este paso solo estamos agregando `register`.
+
+Lo importante para este tutorial es tener:
 
 - `/auth/login`.
 - `/auth/register`.
@@ -1192,25 +1280,49 @@ El siguiente ejemplo muestra una versión completa del login ya conectado a Nest
 ### `src/app/pages/auth/login.ts`
 
 ```ts
+// Component permite declarar una pantalla standalone de Angular.
+// inject permite pedir servicios sin usar constructor.
 import { Component, inject } from '@angular/core';
+
+// FormBuilder ayuda a crear formularios reactivos.
+// ReactiveFormsModule habilita [formGroup] y formControlName en el template.
+// Validators permite validar campos antes de llamar al backend.
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+
+// Router se usa para navegar al dashboard después del login.
+// RouterModule permite usar routerLink en el HTML.
 import { Router, RouterModule } from '@angular/router';
+
+// Módulos visuales de PrimeNG/Sakai.
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { MessageService } from 'primeng/api';
 import { PasswordModule } from 'primeng/password';
 import { ToastModule } from 'primeng/toast';
+
+// ApiErrorService convierte errores HTTP del backend en mensajes legibles.
 import { ApiErrorService } from '../../core/services/api-error.service';
+
+// AuthService contiene la llamada real a POST /api/v1/auth/login.
+// También guarda los tokens cuando el backend responde correctamente.
 import { AuthService } from '../../core/services/auth.service';
 
 @Component({
   selector: 'app-login',
   standalone: true,
+
+  // Estos imports son necesarios porque el componente es standalone.
+  // Si usas p-button, p-password, formGroup o routerLink en el template,
+  // el módulo correspondiente debe estar aquí.
   imports: [ButtonModule, InputTextModule, PasswordModule, ReactiveFormsModule, RouterModule, ToastModule],
+
+  // MessageService permite mostrar mensajes tipo toast en esta pantalla.
   providers: [MessageService],
   template: `
+    <!-- Contenedor donde PrimeNG mostrará los mensajes toast. -->
     <p-toast />
 
+    <!-- Estructura visual del login. Puedes conservar aquí estilos de Sakai. -->
     <div class="flex min-h-screen items-center justify-center bg-surface-100 px-4">
       <div class="w-full max-w-md rounded-xl bg-surface-0 p-8 shadow">
         <div class="mb-6 text-center">
@@ -1218,10 +1330,18 @@ import { AuthService } from '../../core/services/auth.service';
           <p class="mt-2 text-surface-600">Inicia sesión para continuar</p>
         </div>
 
+        <!--
+          [formGroup]="form" conecta el HTML con el formulario creado en TypeScript.
+          (ngSubmit)="submit()" ejecuta el método submit() al enviar.
+        -->
         <form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="submit()">
           <div>
             <label class="mb-2 block font-medium" for="email">Correo</label>
+
+            <!-- formControlName conecta este input con form.controls.email. -->
             <input id="email" pInputText class="w-full" formControlName="email" />
+
+            <!-- Mensaje visual de validación antes de llamar a NestJS. -->
             @if (form.controls.email.invalid && form.controls.email.touched) {
               <small class="text-red-500">Ingresa un correo válido.</small>
             }
@@ -1229,6 +1349,7 @@ import { AuthService } from '../../core/services/auth.service';
 
           <div>
             <label class="mb-2 block font-medium" for="password">Contraseña</label>
+            <!-- Conecta el password visual de PrimeNG con form.controls.password. -->
             <p-password
               inputId="password"
               styleClass="w-full"
@@ -1242,6 +1363,7 @@ import { AuthService } from '../../core/services/auth.service';
             }
           </div>
 
+          <!-- Mientras loading sea true, el botón muestra estado de carga. -->
           <button
             pButton
             type="submit"
@@ -1252,6 +1374,7 @@ import { AuthService } from '../../core/services/auth.service';
         </form>
 
         <div class="mt-6 text-center">
+          <!-- Navegación interna de Angular hacia la pantalla de registro. -->
           <a routerLink="/auth/register" class="text-primary">Crear una cuenta</a>
         </div>
       </div>
@@ -1259,34 +1382,55 @@ import { AuthService } from '../../core/services/auth.service';
   `,
 })
 export class Login {
+  // formBuilder crea el formulario reactivo.
   private readonly formBuilder = inject(FormBuilder);
+
+  // authService conecta esta pantalla con los endpoints de autenticación de NestJS.
   private readonly authService = inject(AuthService);
+
+  // apiErrorService toma errores de NestJS y devuelve un texto amigable.
   private readonly apiErrorService = inject(ApiErrorService);
+
+  // messageService muestra el toast de error en pantalla.
   private readonly messageService = inject(MessageService);
+
+  // router permite navegar al dashboard cuando el login sale bien.
   private readonly router = inject(Router);
 
+  // Controla el estado visual de carga del botón.
   loading = false;
 
   // Formulario reactivo: Angular valida antes de llamar a la API.
+  // Estos nombres deben coincidir con LoginDto del backend: email y password.
   form = this.formBuilder.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
     password: ['', [Validators.required, Validators.minLength(8)]],
   });
 
+  // Se ejecuta cuando el usuario envía el formulario.
   submit() {
+    // Si el formulario no cumple validaciones, no llamamos a NestJS.
     if (this.form.invalid) {
+      // Marca los campos como tocados para mostrar los mensajes de error.
       this.form.markAllAsTouched();
       return;
     }
 
     this.loading = true;
 
+    // Llama AuthService.login(), que internamente hace:
+    // POST http://localhost:3000/api/v1/auth/login
     this.authService.login(this.form.getRawValue()).subscribe({
       next: () => {
+        // Si el login fue correcto, AuthService ya guardó accessToken y refreshToken.
+        // Ahora enviamos al usuario al dashboard protegido.
         this.router.navigateByUrl('/');
       },
       error: (error) => {
+        // Si NestJS responde 401, 400 u otro error, quitamos loading.
         this.loading = false;
+
+        // Mostramos el mensaje del backend en un toast amigable.
         this.messageService.add({
           severity: 'error',
           summary: 'No se pudo iniciar sesión',
